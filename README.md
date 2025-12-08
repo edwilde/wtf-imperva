@@ -40,11 +40,16 @@ Display the response body to check if you're being blocked or getting a captcha 
 ```
 
 #### `--show-header`
-Display Imperva-specific and caching-related HTTP headers (X-Iinfo, Cache-Control, Vary, Content-Encoding, Expires, ETag, Age). Useful for debugging cache behavior:
+Display Imperva-specific and caching-related HTTP headers (X-Iinfo, Cache-Control, Vary, Content-Encoding, Expires, ETag, Age). Also explains Cache-Control directives in plain English. Useful for debugging cache behaviour:
 
 ```bash
 ./wtf-imperva.sh https://example.com --show-header
 ```
+
+Example output includes:
+- All Imperva and caching headers
+- Notification if headers changed across the 3 requests
+- Detailed explanation of each Cache-Control directive (e.g., "max-age=120: Cache for 120 seconds (2 minutes)")
 
 #### `--parse-header <value>`
 Parse an X-Iinfo header value directly without making HTTP requests. Useful when you've copied the header from browser DevTools:
@@ -113,6 +118,7 @@ You can combine flags:
 
 - **Performance debugging**: Understand why some requests are slow
 - **Cache verification**: Check if your content is being cached properly
+- **Cache-Control understanding**: Get plain-English explanations of caching directives
 - **Bot detection**: See if automated requests are treated differently
 - **Compression testing**: Verify compression is working
 - **Pattern analysis**: Make multiple requests to see how Imperva adapts
@@ -127,6 +133,7 @@ You can combine flags:
 
 - Make multiple requests to see how Imperva's behaviour evolves
 - Use `--show-body` if you suspect bot blocking
+- Use `--show-header` to understand cache configuration and see if headers change between requests
 - Check if curl requests differ from browser requests
 - Look for patterns: first request often shows `N` (new), subsequent requests may show cached/pooled connections
 

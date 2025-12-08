@@ -64,6 +64,31 @@ filter_and_normalize_headers() {
         sed 's/^age:/Age:/'
 }
 
+# Function to explain Cache-Control directive
+explain_cache_control_directive() {
+    case "$1" in
+        public) echo "Can be cached by browsers and CDNs" ;;
+        private) echo "Only browser can cache, not CDNs" ;;
+        no-cache) echo "Must revalidate with server before using cache" ;;
+        no-store) echo "Must not be cached anywhere" ;;
+        no-transform) echo "Content must not be modified by proxies" ;;
+        must-revalidate) echo "Must check with server when cache expires" ;;
+        proxy-revalidate) echo "Proxies must revalidate when cache expires" ;;
+        immutable) echo "Content will never change, safe to cache forever" ;;
+        stale-while-revalidate=*) echo "Can serve stale content while fetching fresh copy" ;;
+        stale-if-error=*) echo "Can serve stale content if server errors occur" ;;
+        max-age=*) 
+            local seconds=$(echo "$1" | cut -d'=' -f2)
+            echo "Cache for $seconds seconds ($(($seconds / 60)) minutes)"
+            ;;
+        s-maxage=*)
+            local seconds=$(echo "$1" | cut -d'=' -f2)
+            echo "CDN/proxy cache for $seconds seconds ($(($seconds / 60)) minutes)"
+            ;;
+        *) echo "$1" ;;
+    esac
+}
+
 # Function to decode connection status (first character)
 decode_connection_status() {
     case "$1" in
@@ -224,6 +249,26 @@ else
                 echo ""
                 echo "Analyzed headers from final request:"
                 echo "$FILTERED_HEADERS_3"
+            fi
+            
+            # Explain Cache-Control directives
+            CACHE_CONTROL=$(echo "$FILTERED_HEADERS_1" | grep "^Cache-Control:" | cut -d':' -f2- | sed 's/^ *//;s/\r$//')
+            if [ ! -z "$CACHE_CONTROL" ]; then
+                echo ""
+                echo "📖 CACHE-CONTROL EXPLAINED"
+                echo "=========================="
+                # Parse directives - split by comma using bash
+                OLD_IFS="$IFS"
+                IFS=','
+                for directive in $CACHE_CONTROL; do
+                    # Trim whitespace and carriage returns
+                    directive=$(echo "$directive" | sed 's/^ *//;s/ *$//;s/\r$//')
+                    if [ ! -z "$directive" ]; then
+                        explanation=$(explain_cache_control_directive "$directive")
+                        echo "  • $directive: $explanation"
+                    fi
+                done
+                IFS="$OLD_IFS"
             fi
         fi
         echo ""
