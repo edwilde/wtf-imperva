@@ -22,7 +22,7 @@ chmod +x wtf-imperva.sh
 
 ## Usage 🚀
 
-### Test a URL (Recommended)
+### Basic Usage
 
 Make 3 requests to see performance patterns:
 
@@ -30,20 +30,33 @@ Make 3 requests to see performance patterns:
 ./wtf-imperva.sh https://example.com
 ```
 
-### Show Response Body
+### Command Line Arguments
 
-Check if you're being blocked or getting a captcha:
+#### `--show-body`
+Display the response body to check if you're being blocked or getting a captcha page:
 
 ```bash
 ./wtf-imperva.sh https://example.com --show-body
 ```
 
-### Parse a Header Directly
+#### `--show-header`
+Display Imperva-specific and caching-related HTTP headers (X-Iinfo, Cache-Control, Vary, Content-Encoding, Expires, ETag, Age). Useful for debugging cache behavior:
 
-Got a header from Chrome DevTools? Parse it directly:
+```bash
+./wtf-imperva.sh https://example.com --show-header
+```
+
+#### `--parse-header <value>`
+Parse an X-Iinfo header value directly without making HTTP requests. Useful when you've copied the header from browser DevTools:
 
 ```bash
 ./wtf-imperva.sh --parse-header "13-93250135-93234797 2CNN RT(1758777477663 60) q(0 0 0 -1) r(0 0)"
+```
+
+You can combine flags:
+
+```bash
+./wtf-imperva.sh https://example.com --show-body --show-header
 ```
 
 ## Example Output 📊

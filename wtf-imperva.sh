@@ -5,16 +5,18 @@
 #    or: ./wtf-imperva.sh --parse-header "X-Iinfo-header-value"
 
 if [ $# -eq 0 ]; then
-    echo "Usage: $0 <url> [--show-body]"
+    echo "Usage: $0 <url> [--show-body] [--show-header]"
     echo "   or: $0 --parse-header \"X-Iinfo-header-value\""
     echo ""
     echo "Examples:"
     echo "  $0 https://example.com"
     echo "  $0 https://example.com --show-body"
+    echo "  $0 https://example.com --show-header"
     echo "  $0 --parse-header \"13-93250135-93234797 2CNN RT(1758777477663 60) q(0 0 0 -1) r(0 0)\""
     echo ""
     echo "Options:"
     echo "  --show-body          Display response body to check for blocking/captcha pages"
+    echo "  --show-header        Display Imperva and caching-related HTTP headers"
     echo "  --parse-header       Parse X-Iinfo header directly (copy from Chrome DevTools)"
     exit 1
 fi
@@ -22,6 +24,7 @@ fi
 PARSE_MODE=false
 URL=""
 SHOW_BODY=false
+SHOW_HEADERS=false
 XIINFO_RAW=""
 
 # Parse arguments
@@ -41,9 +44,25 @@ else
             --show-body)
                 SHOW_BODY=true
                 ;;
+            --show-header)
+                SHOW_HEADERS=true
+                ;;
         esac
     done
 fi
+
+# Function to filter and normalize headers
+filter_and_normalize_headers() {
+    echo "$1" | grep -iE "(x-iinfo|x-cdn|cache-control|vary|content-encoding|expires|etag|age):" | sed 's/^< //' | \
+        sed 's/^vary:/Vary:/' | \
+        sed 's/^cache-control:/Cache-Control:/' | \
+        sed 's/^expires:/Expires:/' | \
+        sed 's/^etag:/ETag:/' | \
+        sed 's/^x-cdn:/X-CDN:/' | \
+        sed 's/^x-iinfo:/X-Iinfo:/' | \
+        sed 's/^content-encoding:/Content-Encoding:/' | \
+        sed 's/^age:/Age:/'
+}
 
 # Function to decode connection status (first character)
 decode_connection_status() {
@@ -100,21 +119,27 @@ else
 
     # Make 3 requests and collect all headers
     echo "Request 1:"
-    XIINFO_RAW_1=$(curl -sv "$URL" 2>&1 | grep -i "< x-iinfo" | cut -d':' -f2 | sed 's/^ *//')
+    RESPONSE_1=$(curl -sv "$URL" 2>&1)
+    XIINFO_RAW_1=$(echo "$RESPONSE_1" | grep -i "< x-iinfo" | cut -d':' -f2 | sed 's/^ *//')
+    RESPONSE_HEADERS_1=$(echo "$RESPONSE_1" | grep "^< ")
     echo "  $XIINFO_RAW_1"
 
     echo "Waiting 2 seconds..."
     sleep 2
 
     echo "Request 2:"
-    XIINFO_RAW_2=$(curl -sv "$URL" 2>&1 | grep -i "< x-iinfo" | cut -d':' -f2 | sed 's/^ *//')
+    RESPONSE_2=$(curl -sv "$URL" 2>&1)
+    XIINFO_RAW_2=$(echo "$RESPONSE_2" | grep -i "< x-iinfo" | cut -d':' -f2 | sed 's/^ *//')
+    RESPONSE_HEADERS_2=$(echo "$RESPONSE_2" | grep "^< ")
     echo "  $XIINFO_RAW_2"
 
     echo "Waiting 2 seconds..."
     sleep 2
 
     echo "Request 3:"
-    XIINFO_RAW_3=$(curl -sv "$URL" 2>&1 | grep -i "< x-iinfo" | cut -d':' -f2 | sed 's/^ *//')
+    RESPONSE_3=$(curl -sv "$URL" 2>&1)
+    XIINFO_RAW_3=$(echo "$RESPONSE_3" | grep -i "< x-iinfo" | cut -d':' -f2 | sed 's/^ *//')
+    RESPONSE_HEADERS_3=$(echo "$RESPONSE_3" | grep "^< ")
     echo "  $XIINFO_RAW_3"
 
     # Extract the 4-character codes from all 3 requests
@@ -174,6 +199,35 @@ else
     XIINFO_RAW="$ANALYSIS_RAW"
     XIINFO=$(echo "$ANALYSIS_RAW" | tr -d ' ')
     echo ""
+
+    # Display filtered headers if requested
+    if [ "$SHOW_HEADERS" = true ]; then
+        echo "📋 IMPERVA & CACHING HEADERS"
+        echo "============================"
+
+        # Filter for known Imperva and caching headers and normalize case
+        FILTERED_HEADERS_1=$(filter_and_normalize_headers "$RESPONSE_HEADERS_1")
+
+        if [ -z "$FILTERED_HEADERS_1" ]; then
+            echo "⚠️  No Imperva or caching headers found"
+        else
+            echo "$FILTERED_HEADERS_1"
+
+            # Filter and normalize headers from requests 2 and 3 for comparison
+            FILTERED_HEADERS_2=$(filter_and_normalize_headers "$RESPONSE_HEADERS_2")
+            FILTERED_HEADERS_3=$(filter_and_normalize_headers "$RESPONSE_HEADERS_3")
+
+            # Check if any headers changed across requests
+            if [ "$FILTERED_HEADERS_1" != "$FILTERED_HEADERS_2" ] || [ "$FILTERED_HEADERS_2" != "$FILTERED_HEADERS_3" ]; then
+                echo ""
+                echo "⚠️  Note: Headers changed across requests"
+                echo ""
+                echo "Analyzed headers from final request:"
+                echo "$FILTERED_HEADERS_3"
+            fi
+        fi
+        echo ""
+    fi
 fi
 
 if [ -z "$XIINFO" ]; then
@@ -193,34 +247,9 @@ if [ -z "$XIINFO" ]; then
     fi
 fi
 
-echo "Raw X-Iinfo header: $XIINFO_RAW"
-
-if [ "$PARSE_MODE" = false ]; then
-    # Check if we might be getting blocked/treated differently (only for URL mode)
+if [ "$SHOW_HEADERS" != true ]; then
+    echo "Raw X-Iinfo header: $XIINFO_RAW"
     echo ""
-    echo "🔍 CHECKING FOR POTENTIAL BLOCKING/FILTERING..."
-    RESPONSE_HEADERS=$(curl -sv "$URL" 2>&1 | grep "^< ")
-
-    # Check for compression
-    if echo "$RESPONSE_HEADERS" | grep -qi "content-encoding.*gzip"; then
-        echo "✅ Content compression detected in response"
-    else
-        echo "⚠️  No content compression detected - might indicate different treatment"
-    fi
-
-    # Check for cache headers
-    if echo "$RESPONSE_HEADERS" | grep -qi "cache-control.*max-age"; then
-        CACHE_CONTROL=$(echo "$RESPONSE_HEADERS" | grep -i "cache-control" | cut -d':' -f2 | sed 's/^ *//')
-        echo "✅ Cache headers present: $CACHE_CONTROL"
-    else
-        echo "⚠️  No cache-control headers found"
-    fi
-
-    # Check response size
-    CONTENT_LENGTH=$(echo "$RESPONSE_HEADERS" | grep -i "content-length" | cut -d':' -f2 | sed 's/^ *//')
-    if [ ! -z "$CONTENT_LENGTH" ]; then
-        echo "📊 Content length: $CONTENT_LENGTH bytes"
-    fi
 fi
 
 if [ "$SHOW_BODY" = true ] && [ "$PARSE_MODE" = false ]; then
